@@ -2,10 +2,10 @@
 
 import type React from "react"
 import { useRef, useState } from "react"
-import { Check, Copy, Languages, Loader2, RotateCcw, ShieldCheck, Sparkles, WandSparkles } from "lucide-react"
+import { Check, Copy, Languages, Loader2, RotateCcw, ShieldCheck, Sparkles, Type, WandSparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { ClearanceReport } from "@/lib/clearance"
-import { toPlainText } from "@/lib/sanitize"
+import { toFormattedHtml, toPlainText, toUnformattedText } from "@/lib/sanitize"
 import { ClearancePanel } from "./clearance-panel"
 import { CopyOutput, splitMarkdownBlocks } from "./copy-output"
 import { LanguagePicker } from "./language-picker"
@@ -41,7 +41,7 @@ export function Copywriter() {
   const [isTransforming, setIsTransforming] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<"formatted" | "plain" | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   async function readResponse(response: Response) {
@@ -67,7 +67,7 @@ export function Copywriter() {
     setOutput("")
     setClearance(null)
     setSelectedIndex(null)
-    setCopied(false)
+    setCopied(null)
     const controller = new AbortController()
     abortRef.current = controller
     try {
@@ -116,11 +116,26 @@ export function Copywriter() {
     }
   }
 
-  function handleCopy() {
+  async function handleCopy(mode: "formatted" | "plain") {
     if (!output) return
-    navigator.clipboard.writeText(toPlainText(output))
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    try {
+      if (mode === "plain") {
+        await navigator.clipboard.writeText(toUnformattedText(output))
+      } else if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/html": new Blob([toFormattedHtml(output)], { type: "text/html" }),
+            "text/plain": new Blob([toPlainText(output)], { type: "text/plain" }),
+          }),
+        ])
+      } else {
+        await navigator.clipboard.writeText(toPlainText(output))
+      }
+      setCopied(mode)
+      setTimeout(() => setCopied(null), 2000)
+    } catch {
+      setError("Could not access the clipboard. Please select the text and copy it manually.")
+    }
   }
 
   const wordsWritten = output.trim() ? output.trim().split(/\s+/).length : 0
@@ -186,7 +201,10 @@ export function Copywriter() {
           </div>
           <div className="flex items-center gap-2">
             {output && !isLoading && <Button type="button" variant="ghost" size="sm" onClick={() => handleGenerate()} className="h-9 gap-1.5 text-xs"><RotateCcw className="size-3.5" />Regenerate</Button>}
-            <Button type="button" variant="outline" size="sm" onClick={handleCopy} disabled={!output} className="h-9 gap-1.5 text-xs">{copied ? <><Check className="size-3.5" />Copied</> : <><Copy className="size-3.5" />Copy</>}</Button>
+            <div role="group" aria-label="Copy options" className="flex items-center">
+              <Button type="button" variant="outline" size="sm" onClick={() => handleCopy("formatted")} disabled={!output} title="Copy with headings and lists" className="h-9 gap-1.5 rounded-r-none text-xs">{copied === "formatted" ? <><Check className="size-3.5" />Copied</> : <><Copy className="size-3.5" />Copy</>}</Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => handleCopy("plain")} disabled={!output} title="Copy as plain text with no headings, bullets, or styling" className="-ml-px h-9 gap-1.5 rounded-l-none text-xs">{copied === "plain" ? <><Check className="size-3.5" />Copied</> : <><Type className="size-3.5" />Copy plain text</>}</Button>
+            </div>
           </div>
         </div>
 

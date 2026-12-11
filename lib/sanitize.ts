@@ -83,6 +83,68 @@ export function sanitizeCopy(input: string) {
   return text
 }
 
+function stripInlineMarkdown(text: string) {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/(^|[^\p{L}\p{N}])[*_]([^*_\n]+?)[*_](?![\p{L}\p{N}])/gu, "$1$2")
+    .replace(/`+/g, "")
+}
+
+/**
+ * Fully unformatted text: no heading markers, list bullets, numbering,
+ * or inline emphasis. Paragraph breaks are preserved.
+ */
+export function toUnformattedText(markdown: string) {
+  return markdown
+    .split("\n")
+    .map((line) =>
+      stripInlineMarkdown(
+        line
+          .replace(/^\s*>\s?/, "")
+          .replace(/^\s*#{1,6}\s+/, "")
+          .replace(/^\s*[-*+]\s+/, "")
+          .replace(/^\s*\d+[.)]\s+/, ""),
+      ).trimEnd(),
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+}
+
+function escapeHtml(text: string) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+}
+
+/** Rich HTML version so pasting into docs keeps headings and lists. */
+export function toFormattedHtml(markdown: string) {
+  const inline = (text: string) =>
+    escapeHtml(stripInlineMarkdown(text.replace(/\*\*(.+?)\*\*/g, "\u0001$1\u0002")))
+      .replace(/\u0001/g, "<strong>")
+      .replace(/\u0002/g, "</strong>")
+
+  return markdown
+    .trim()
+    .split(/\n\s*\n/)
+    .map((block) => {
+      const lines = block.split("\n").filter((line) => line.trim())
+      const heading = lines.length === 1 && lines[0].match(/^(#{1,6})\s+(.*)$/)
+      if (heading) {
+        const level = Math.min(heading[1].length, 3)
+        return `<h${level}>${inline(heading[2])}</h${level}>`
+      }
+      if (lines.every((line) => /^\s*[-*+]\s+/.test(line))) {
+        return `<ul>${lines.map((line) => `<li>${inline(line.replace(/^\s*[-*+]\s+/, ""))}</li>`).join("")}</ul>`
+      }
+      if (lines.every((line) => /^\s*\d+[.)]\s+/.test(line))) {
+        return `<ol>${lines.map((line) => `<li>${inline(line.replace(/^\s*\d+[.)]\s+/, ""))}</li>`).join("")}</ol>`
+      }
+      return `<p>${lines.map((line) => inline(line.replace(/^#{1,6}\s+/, ""))).join("<br>")}</p>`
+    })
+    .join("")
+}
+
 /** Plain-text version for the clipboard: no Markdown heading markers. */
 export function toPlainText(markdown: string) {
   return markdown
